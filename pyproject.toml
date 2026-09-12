@@ -1,0 +1,7 @@
+[project]
+name = "fleetstream"
+version = "0.1.0"
+description = "A production-style data engineering learning project using NYC TLC trip data."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = []
