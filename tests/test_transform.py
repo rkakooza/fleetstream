@@ -330,3 +330,112 @@ def test_transform_trips_record_id_unique(sample_source_df):
     assert not record_ids.isna().any()
     assert record_ids.is_unique
     assert record_ids.nunique() == expected_record_count
+
+def test_transform_trips_record_id_sorting_invariance(sample_source_df):
+    # Arrange
+    source_file_hash = "a" * 64
+    baseline_df = transform_trips(
+        sample_source_df,
+        source_file_hash,
+    )
+
+    # Act
+    sorted_df = sample_source_df.sort_values(
+        by=['tpep_pickup_datetime'],
+        kind="stable",
+    )
+    sorted_df = sorted_df.reset_index(drop=True)
+
+
+    transformed_df = transform_trips(
+        sorted_df,
+        source_file_hash,
+    )
+
+    # Assert
+    baseline_record_ids = (
+        baseline_df
+        .set_index("source_row_number")["record_id"]
+        .sort_index()
+    )
+    transformed_record_ids = (
+        transformed_df
+        .set_index("source_row_number")["record_id"]
+        .sort_index()
+    )
+    pd.testing.assert_series_equal(baseline_record_ids, transformed_record_ids)
+
+def test_transform_trips_record_id_filtering_invariance(sample_source_df):
+    # Arrange
+    source_file_hash = "a" * 64
+    original_row_count = len(sample_source_df)
+
+    baseline_df = transform_trips(
+        sample_source_df,
+        source_file_hash,
+    )
+
+    # Act
+    filtered_df = (
+        sample_source_df
+        .query("fare_amount > 0")
+        .reset_index(drop=True)
+    )
+
+    expected_source_rows = filtered_df["source_row_number"].to_list()
+
+    transformed_df = transform_trips(
+        filtered_df,
+        source_file_hash,
+    )
+
+    # Assert
+    assert len(expected_source_rows) < original_row_count
+
+    baseline_record_ids = (
+        baseline_df
+        .set_index("source_row_number")["record_id"]
+    )
+
+    expected_record_ids = (
+        baseline_record_ids
+        .loc[expected_source_rows]
+        .sort_index()
+    )
+
+    transformed_record_ids = (
+        transformed_df
+        .set_index("source_row_number")["record_id"]
+        .sort_index()
+    )
+
+    pd.testing.assert_series_equal(
+        expected_record_ids,
+        transformed_record_ids,
+    )
+
+def test_transform_trips_financial_record_preservation(sample_source_df):
+    # Arrange
+    source_file_hash = "a" * 64
+    related_source_rows = [0, 2]
+
+
+
+    # Act
+    transformed_df = transform_trips(
+        sample_source_df,
+        source_file_hash,
+    )
+    related_records = (
+        transformed_df
+        .set_index("source_row_number")
+        .loc[related_source_rows]
+    )
+
+    # Assert
+    assert len(related_source_rows) == len(related_records)
+    assert related_records["trip_id"].nunique() == 1
+    assert related_records["record_id"].nunique() == 2
+    assert related_records["fare_amount"].to_list() == [20.0, -20.0]
+    assert related_records["total_amount"].to_list() == [25.0, -25.0]
+    assert related_records["total_amount"].sum() == 0.0
