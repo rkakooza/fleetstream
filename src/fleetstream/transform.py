@@ -50,20 +50,30 @@ def transform_trips(
     source_df: pd.DataFrame,
     source_file_hash: str,
 ) -> pd.DataFrame:
-    """Normalize selected trip fields and generate deterministic IDs."""
+    """Normalize TLC trip records and add provenance and deterministic IDs."""
     transformed_df = source_df[
         [
             "source_row_number",
+            "VendorID",
             "tpep_pickup_datetime",
             "tpep_dropoff_datetime",
+            "passenger_count",
+            "trip_distance",
+            "RatecodeID",
+            "store_and_fwd_flag",
             "PULocationID",
             "DOLocationID",
-            "trip_distance",
-            "passenger_count",
-            "fare_amount",
-            "total_amount",
             "payment_type",
-            "store_and_fwd_flag",
+            "fare_amount",
+            "extra",
+            "mta_tax",
+            "tip_amount",
+            "tolls_amount",
+            "improvement_surcharge",
+            "total_amount",
+            "congestion_surcharge",
+            "Airport_fee",
+            "cbd_congestion_fee",
         ]
     ].rename(
         columns={
@@ -71,6 +81,9 @@ def transform_trips(
             "tpep_dropoff_datetime": "dropoff_datetime",
             "PULocationID": "pickup_location_id",
             "DOLocationID": "dropoff_location_id",
+            "VendorID": "vendor_id",
+            "RatecodeID": "rate_code_id",
+            "Airport_fee": "airport_fee",
         }
     ).copy()
 
@@ -91,6 +104,11 @@ def transform_trips(
             source_file_hash,
             source_row_number,
         )
+    )
+    transformed_df.insert(
+        loc=1,
+        column="source_file_hash",
+        value=source_file_hash,
     )
 
     return transformed_df

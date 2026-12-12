@@ -99,25 +99,110 @@ trip identifier or an actual vehicle identifier.
 
 ## 6. Data Transformation
 
-The current transformation module is located at:
+The transformation module is located at:
 
 `src/fleetstream/transform.py`
 
-The implemented transformation performs the following operations:
+The implemented transformation workflow performs the following operations:
 
 1. Read the source Parquet file.
-2. Assign zero-based source-row numbers before reordering
-   or filtering records.
+2. Assign zero-based source-row numbers before reordering or filtering.
 3. Calculate the SHA-256 digest of the source file.
-4. Select and normalize the initial trip attributes.
-5. Generate a candidate logical trip identifier.
-6. Generate a deterministic source-record identifier.
+4. Select all 20 original TLC attributes and the source-row number.
+5. Normalize source column names using snake_case.
+6. Insert the source-file hash as an explicit provenance attribute.
+7. Generate a candidate logical trip identifier.
+8. Generate a deterministic source-record identifier.
 
-The current transformed schema contains 13 columns.
+### 6.1 Normalized Trip Schema — Version 1
 
-The complete event schema and data validation rules will
-be finalized in subsequent development milestones.
+The transformed schema contains 24 columns: 20 original source
+attributes, two provenance fields, and two generated identity fields.
 
+| Position | Column | Logical data type | Category |
+|---:|---|---|---|
+| 1 | source_row_number | Integer | Provenance |
+| 2 | source_file_hash | String | Provenance |
+| 3 | vendor_id | Integer | Source |
+| 4 | pickup_datetime | Timestamp | Source |
+| 5 | dropoff_datetime | Timestamp | Source |
+| 6 | passenger_count | Nullable integer | Source |
+| 7 | trip_distance | Numeric | Source |
+| 8 | rate_code_id | Nullable integer | Source |
+| 9 | store_and_fwd_flag | Nullable string | Source |
+| 10 | pickup_location_id | Integer | Source |
+| 11 | dropoff_location_id | Integer | Source |
+| 12 | payment_type | Integer | Source |
+| 13 | fare_amount | Numeric | Source |
+| 14 | extra | Numeric | Source |
+| 15 | mta_tax | Numeric | Source |
+| 16 | tip_amount | Numeric | Source |
+| 17 | tolls_amount | Numeric | Source |
+| 18 | improvement_surcharge | Numeric | Source |
+| 19 | total_amount | Numeric | Source |
+| 20 | congestion_surcharge | Nullable numeric | Source |
+| 21 | airport_fee | Nullable numeric | Source |
+| 22 | cbd_congestion_fee | Numeric | Source |
+| 23 | trip_id | String | Identity |
+| 24 | record_id | String | Identity |
+
+The listed data types describe the intended logical schema.
+Explicit runtime type enforcement and data validation are
+not yet implemented.
+
+### 6.2 Column Normalization
+
+| Original TLC column | Normalized column |
+|---|---|
+| VendorID | vendor_id |
+| tpep_pickup_datetime | pickup_datetime |
+| tpep_dropoff_datetime | dropoff_datetime |
+| RatecodeID | rate_code_id |
+| PULocationID | pickup_location_id |
+| DOLocationID | dropoff_location_id |
+| Airport_fee | airport_fee |
+
+All remaining source column names are preserved.
+
+### 6.3 Transformation Guarantees
+
+The transformation is designed to:
+
+- Retain all 20 original TLC attributes.
+- Preserve source observations and their original values.
+- Preserve missing values without imputation.
+- Preserve negative financial observations.
+- Retain explicit source-file and source-row provenance.
+- Maintain the existing identity-generation algorithms.
+- Preserve source data types without additional coercion.
+
+Data cleaning, type enforcement, and validation are separate
+processing responsibilities.
+
+### 6.4 Development Sample Verification
+
+The expanded transformation was verified on December 12, 2026,
+using the 25,000-record development sample.
+
+| Metric | Observed result |
+|---|---:|
+| Input observations | 25,000 |
+| Output observations | 25,000 |
+| Output columns | 24 |
+| Missing trip IDs | 0 |
+| Duplicate trip IDs | 2 |
+| Unique trip IDs | 24,998 |
+| Missing record IDs | 0 |
+| Duplicate record IDs | 0 |
+| Unique record IDs | 25,000 |
+| Record ID sorting invariance | Passed |
+| Record ID filtering invariance | Passed |
+
+The filtering operation used during diagnostic testing is not
+a production data quality rule.
+
+These results establish successful transformation of the
+development sample, not validation of the entire source dataset.
 ## 7. Identity Architecture
 
 FleetStream distinguishes between logical trip identity
@@ -197,15 +282,34 @@ attributes.
 The record ID is the planned primary key for operational
 record persistence.
 
-### 7.4 Source-Row Preservation
+### 7.4 Source-Row Preservation and Provenance
 
 Source-row numbers are assigned immediately after reading
 the source file and are preserved during transformations.
 
-Record IDs must not depend on the current DataFrame ordering.
+Record IDs must not depend on the current DataFrame ordering
+or index labels.
 
-Sorting and filtering invariance have been manually verified
-using the development sample.
+Sorting and filtering invariance have been verified through
+automated tests and development sample diagnostics.
+
+The transformed output retains both source_row_number and
+source_file_hash as explicit provenance attributes.
+
+Retaining these attributes supports:
+
+- Source artifact identification.
+- Record identity verification.
+- Data lineage and traceability.
+- Investigation of data quality incidents.
+- Reconciliation between processing stages.
+
+The source-file hash is calculated once per artifact and
+broadcast across its transformed observations.
+
+This introduces repeated metadata at the record level.
+A source-file registry or storage-level optimization may
+be considered during later development.
 
 The row numbers of the development sample refer to positions
 within the sample artifact, not positions within the original
@@ -252,37 +356,57 @@ implemented separately from identity generation.
 
 ## 9. Testing Strategy
 
-FleetStream uses pytest to verify the behavior of individual
-functions and protect against unintended regressions.
+FleetStream uses pytest to verify individual functions and
+protect against unintended transformation regressions.
 
 Tests follow the Arrange, Act, Assert pattern and use
 isolated, controlled inputs.
 
-### Current Automated Test Coverage
+DataFrame transformation tests use a reusable, function-scoped
+pytest fixture containing four synthetic source observations.
+
+The fixture includes nonchronological timestamps, related
+positive and negative financial observations, and nullable
+source attributes.
+
+### 9.1 Current Automated Test Coverage
 
 | Test category | Passing tests |
 |---|---:|
 | File hashing | 6 |
 | Logical trip identity | 3 |
 | Source-record identity | 4 |
-| Total | 13 |
+| DataFrame transformation | 10 |
+| Total | 23 |
 
-The current unit tests cover:
+### 9.2 Verified Behaviors
 
-- Deterministic hashing.
-- File-content changes.
-- Filename independence.
-- Empty file hashing.
-- Missing file exceptions.
+- Deterministic file hashing.
+- File-content sensitivity and filename independence.
+- Empty file hashing and missing file exceptions.
 - Known SHA-256 test vectors.
-- Identifier determinism.
-- Selected identity input changes.
-- Identifier length and hexadecimal format.
+- Identifier determinism and hexadecimal format.
+- Exact 24-column output schema and column ordering.
+- Source observation count preservation.
+- Record ID uniqueness and completeness.
+- Record ID stability after sorting and filtering.
+- Preservation of related financial observations.
+- Source-file hash propagation.
+- Source attribute, value, and data type preservation.
+- Missing value preservation.
+- Identity compatibility using fixed reference digests.
 
-Automated DataFrame transformation tests, comprehensive
-identity-field sensitivity tests, exact identifier
-serialization tests, malformed-input tests, and integration
-tests remain planned.
+### 9.3 Latest Regression Results
+
+Verified on December 12, 2026:
+
+- Tests passed: 23
+- Tests failed: 0
+- Execution time: 0.22 seconds
+
+Comprehensive identity-field sensitivity tests, malformed-input
+validation, full-dataset verification, performance testing,
+and infrastructure integration tests remain outstanding.
 
 ## 10. Python Package Architecture
 
@@ -332,10 +456,14 @@ executing the data transformation pipeline.
 | ED-007 | Use Python src-layout packaging | Support reusable and importable components |
 | ED-008 | Use pytest regression tests | Detect unintended behavioral changes |
 | ED-009 | Preserve source artifact provenance | Support reproducibility and version tracking |
+| ED-010 | Retain all 20 source attributes | Prevent premature information loss |
+| ED-011 | Define a normalized 24-column schema | Establish a consistent downstream data contract |
+| ED-012 | Store source-file hashes at record level | Support explicit provenance and identity verification |
+| ED-013 | Separate normalization from data validation | Preserve source values and defer cleaning decisions |
 
 ## 12. Current Implementation Status
 
-Baseline: December 5, 2026 — Week 1.
+Baseline: December 12, 2026 — Week 2.
 
 - [x] Local development environment
 - [x] Source data exploration
@@ -347,9 +475,15 @@ Baseline: December 5, 2026 — Week 1.
 - [x] Deterministic source-record identity
 - [x] Manual sorting and filtering invariance checks
 - [x] Initial identity unit tests
-- [ ] Complete transformed event schema
-- [ ] Automated DataFrame transformation tests
+- [x] Reusable synthetic DataFrame fixture
+- [x] Automated DataFrame transformation tests
+- [x] Normalized 24-column transformation schema
+- [x] Explicit source-file provenance
+- [x] Source attribute and missing value preservation tests
+- [x] Known-answer identity compatibility tests
+- [x] Expanded development sample verification
 - [ ] Data quality validation
+- [ ] Runtime schema and data type enforcement
 - [ ] Synthetic vehicle assignment
 - [ ] Full-dataset transformation validation
 - [ ] Kafka streaming infrastructure
@@ -363,12 +497,16 @@ Baseline: December 5, 2026 — Week 1.
 - Logical trip identifiers are not guaranteed to be unique.
 - Source-record identifiers are artifact-specific.
 - Source-file version management is not yet implemented.
-- Source provenance storage has not been finalized.
-- The transformation currently retains only a subset of
-  the original source attributes.
+- Source-file hashes are repeated across observations.
+- Runtime schema and data type enforcement remain outstanding.
+- Formal data quality classification is not yet implemented.
+- Runtime validation of malformed identity inputs remains
+  outstanding.
 - Full-dataset transformation correctness and performance
   have not yet been established.
-- Runtime validation of malformed identity inputs remains
+- Streaming event serialization and schema version management
+  are not yet implemented.
+- Operational infrastructure integration testing remains
   outstanding.
 
 This document will be updated as the implementation evolves.

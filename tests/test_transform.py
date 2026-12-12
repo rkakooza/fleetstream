@@ -259,11 +259,21 @@ def sample_source_df() -> pd.DataFrame:
         "PULocationID": [132, 161, 132, 48],
         "DOLocationID": [236, 170, 236, 79],
         "trip_distance": [5.2, 2.1, 5.2, 7.5],
-        "passenger_count": [2, 1, 2, 3],
+        "passenger_count": pd.Series([2, 1, 2, pd.NA], dtype="Int64"),
         "fare_amount": [20.0, 12.0, -20.0, 25.0],
         "total_amount": [25.0, 15.0, -25.0, 30.0],
         "payment_type": [4, 1, 4, 2],
-        "store_and_fwd_flag": ["N", "N", "N", "Y"],
+        "store_and_fwd_flag": ["N", "Y", "N", None],
+        "VendorID": [2, 1, 2, 2],
+        "RatecodeID": pd.Series([1, 1, 1, pd.NA], dtype="Int64"),
+        "extra": [1.0, 0.5, -1.0, 1.0],
+        "mta_tax": [0.5, 0.5, -0.5, 0.5],
+        "tip_amount": [1.0, 0.0, -1.0, 2.5],
+        "tolls_amount": [0.5, 0.0, -0.5, 0.0],
+        "improvement_surcharge": [1.0, 1.0, -1.0, 1.0],
+        "congestion_surcharge": [0.5, 0.0, -0.5, None],
+        "Airport_fee": [0.0, 1.0, 0.0, None],
+        "cbd_congestion_fee": [0.5, 0.0, -0.5, 0.0],
     }
 
     sample_df = pd.DataFrame(source_data)
@@ -275,16 +285,27 @@ def test_transform_trips_schema(sample_source_df):
     source_file_hash = "a" * 64
     expected_columns = [
         "source_row_number",
+        "source_file_hash",
+        "vendor_id",
         "pickup_datetime",
         "dropoff_datetime",
+        "passenger_count",
+        "trip_distance",
+        "rate_code_id",
+        "store_and_fwd_flag",
         "pickup_location_id",
         "dropoff_location_id",
-        "trip_distance",
-        "passenger_count",
-        "fare_amount",
-        "total_amount",
         "payment_type",
-        "store_and_fwd_flag",
+        "fare_amount",
+        "extra",
+        "mta_tax",
+        "tip_amount",
+        "tolls_amount",
+        "improvement_surcharge",
+        "total_amount",
+        "congestion_surcharge",
+        "airport_fee",
+        "cbd_congestion_fee",
         "trip_id",
         "record_id",
     ]
@@ -439,3 +460,103 @@ def test_transform_trips_financial_record_preservation(sample_source_df):
     assert related_records["fare_amount"].to_list() == [20.0, -20.0]
     assert related_records["total_amount"].to_list() == [25.0, -25.0]
     assert related_records["total_amount"].sum() == 0.0
+
+def test_transform_trips_source_file_hash(sample_source_df):
+    # Arrange
+    source_file_hash = "a" * 64
+    expected_hashes = [source_file_hash] * len(sample_source_df)
+
+    # Act
+    transformed_df = transform_trips(
+        sample_source_df,
+        source_file_hash,
+    )
+
+    # Assert
+    assert transformed_df["source_file_hash"].to_list() == expected_hashes
+
+def test_transform_trips_source_attribute_preservation(sample_source_df):
+    # Arrange
+    source_file_hash = "a" * 64
+
+    expected_df = sample_source_df.rename(
+        columns={
+            "VendorID": "vendor_id",
+            "tpep_pickup_datetime": "pickup_datetime",
+            "tpep_dropoff_datetime": "dropoff_datetime",
+            "RatecodeID": "rate_code_id",
+            "PULocationID": "pickup_location_id",
+            "DOLocationID": "dropoff_location_id",
+            "Airport_fee": "airport_fee",
+        }
+    ).copy()
+
+    # Act
+    transformed_df = transform_trips(
+        sample_source_df,
+        source_file_hash,
+    )
+
+    actual_df = transformed_df[expected_df.columns]
+
+    # Assert
+    pd.testing.assert_frame_equal(
+        expected_df,
+        actual_df,
+    )
+
+def test_transform_trips_missing_value_preservation(sample_source_df):
+    # Arrange
+    source_file_hash = "a" * 64
+
+    nullable_columns = [
+        "passenger_count",
+        "rate_code_id",
+        "store_and_fwd_flag",
+        "congestion_surcharge",
+        "airport_fee",
+    ]
+
+    # Act
+    transformed_df = transform_trips(
+        sample_source_df,
+        source_file_hash,
+    )
+
+    missing_values = (
+        transformed_df
+        .set_index("source_row_number")
+        .loc[3, nullable_columns]
+    )
+
+    # Assert
+    assert isinstance(missing_values, pd.Series)
+    assert missing_values.isna().all()
+
+def test_transform_trips_identity_compatibility(sample_source_df):
+    # Arrange
+    source_file_hash = "a" * 64
+
+    expected_trip_ids = [
+        "ab9b5f056404f9c7473bfc5b00b5cd6e5716563718efef66926ac345721140fe",
+        "cfcc121e6334d4b397b82b0b2762664ce1b3fd124ec74ed4580e372d2791ccd9",
+        "ab9b5f056404f9c7473bfc5b00b5cd6e5716563718efef66926ac345721140fe",
+        "0ba9d9efdbd172a3e4e9a7c1c65271b3cfdf25c63023b0ba415193bf8ded2e89",
+    ]
+
+    expected_record_ids = [
+        "83c589612cd932daa72592ea43380533a7a2ed38871c79bce586441e18b514a4",
+        "d2c21e3a766dc0f06563101a58d5d8627dee857bc27cc1a7b878500d517eaf7f",
+        "501388e2ab5b4ab6b940e7fc0b4c9510de0aa8fac8c5660929efd9ad7d744e8f",
+        "72385b6b9c92c94b2ca48f4ecc1cba6c5d6e2722a28141a630bdf97a013cd615",
+    ]
+
+    # Act
+    transformed_df = transform_trips(
+        sample_source_df,
+        source_file_hash,
+    )
+
+    # Assert
+    assert transformed_df["trip_id"].to_list() == expected_trip_ids
+    assert transformed_df["record_id"].to_list() == expected_record_ids
