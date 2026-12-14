@@ -354,6 +354,107 @@ trip identifiers are duplicated.
 Data quality classification and rejection rules will be
 implemented separately from identity generation.
 
+### 8.1 Data Quality Dimensions
+
+FleetStream considers six fundamental dimensions of data quality:
+
+- Completeness
+- Uniqueness
+- Consistency
+- Timeliness
+- Validity
+- Accuracy
+
+Unusual observations are not automatically considered invalid.
+Validation requirements must reflect the meaning of the data
+and its intended analytical or operational use.
+
+Validity does not necessarily guarantee accuracy.
+
+### 8.2 Record Classification
+
+FleetStream defines three data quality classifications.
+
+| Classification | Condition | Planned action |
+|---|---|---|
+| Valid | No detected violations | Accept |
+| Suspicious | Warnings without errors | Preserve and flag |
+| Invalid | At least one error | Quarantine |
+
+Classification precedence is:
+
+Invalid > Suspicious > Valid
+
+Validation must not silently modify or permanently discard
+original source observations.
+
+### 8.3 Initial Validation Rule Catalogue
+
+| Rule ID | Condition | Severity |
+|---|---|---|
+| DQ-001 | Missing trip_id | Error |
+| DQ-002 | Missing record_id | Error |
+| DQ-003 | Missing pickup or dropoff timestamp | Error |
+| DQ-004 | Dropoff precedes pickup | Error |
+| DQ-005 | Negative trip distance | Error |
+| DQ-006 | Missing passenger count | Warning |
+| DQ-007 | Zero trip distance | Warning |
+| DQ-008 | Trip distance exceeds 100 miles | Warning |
+| DQ-009 | Trip duration exceeds 24 hours | Warning |
+| DQ-010 | Negative fare amount | Warning |
+| DQ-011 | Negative total amount | Warning |
+
+The distance and duration thresholds are provisional
+FleetStream anomaly-detection thresholds, not official
+NYC TLC validation requirements.
+
+Duplicate logical trip identifiers are permitted.
+
+Duplicate source-record identifiers require separate
+uniqueness and ingestion idempotency policies.
+
+Payment code validation requires verification against
+the official TLC data dictionary.
+
+### 8.4 Validation Architecture
+
+Validation will be implemented in a dedicated module:
+
+`src/fleetstream/validation.py`
+
+Automated validation tests will be located at:
+
+`tests/test_validation.py`
+
+The validation module will evaluate all applicable rules
+and report every detected violation.
+
+Rules whose prerequisites are missing or malformed must
+be skipped safely rather than cause runtime exceptions.
+
+Validation results will contain:
+
+- Source-record identifier, when available.
+- Source provenance for traceability.
+- Overall record classification.
+- A collection of detected rule violations.
+
+Each violation will contain:
+
+- A stable rule identifier.
+- Severity.
+- A descriptive message.
+
+Structured results will support data quality reporting,
+monitoring, quarantine workflows, and record investigation.
+
+Pre-transformation safeguards are required to prevent
+malformed identity inputs from causing transformation
+failures before validation can occur.
+
+Validation design was established on December 14, 2026.
+Implementation remains pending.
+
 ## 9. Testing Strategy
 
 FleetStream uses pytest to verify individual functions and
@@ -460,6 +561,11 @@ executing the data transformation pipeline.
 | ED-011 | Define a normalized 24-column schema | Establish a consistent downstream data contract |
 | ED-012 | Store source-file hashes at record level | Support explicit provenance and identity verification |
 | ED-013 | Separate normalization from data validation | Preserve source values and defer cleaning decisions |
+| ED-014 | Separate validation from transformation | Maintain separation of concerns |
+| ED-015 | Use three-tier quality classification | Distinguish invalid and suspicious observations |
+| ED-016 | Evaluate all applicable validation rules | Support comprehensive quality diagnostics |
+| ED-017 | Return structured validation results | Enable traceability, monitoring, and analysis |
+| ED-018 | Preserve source values during validation | Prevent unauthorized or premature data modification |
 
 ## 12. Current Implementation Status
 
@@ -482,6 +588,8 @@ Baseline: December 12, 2026 — Week 2.
 - [x] Source attribute and missing value preservation tests
 - [x] Known-answer identity compatibility tests
 - [x] Expanded development sample verification
+- [x] Data quality classification design
+- [x] Initial validation rule catalogue and architecture
 - [ ] Data quality validation
 - [ ] Runtime schema and data type enforcement
 - [ ] Synthetic vehicle assignment
