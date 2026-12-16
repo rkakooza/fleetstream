@@ -455,6 +455,92 @@ failures before validation can occur.
 Validation design was established on December 14, 2026.
 Implementation remains pending.
 
+
+### 8.5 Structured Validation Models
+
+The validation module defines structured Python models for representing
+individual data quality violations and overall record assessments.
+
+#### ValidationSeverity
+
+An enumeration representing the severity of an individual violation:
+
+- ERROR: A violation that makes a record invalid.
+- WARNING: A violation that makes a record suspicious but does not
+  necessarily prevent further processing.
+
+#### ValidationStatus
+
+An enumeration representing the overall classification of a record:
+
+- VALID
+- SUSPICIOUS
+- INVALID
+
+Severity and status are represented by separate enumerations because
+they describe different concepts at different levels of granularity.
+
+#### ValidationViolation
+
+A frozen dataclass containing:
+
+- rule_id
+- severity
+- message
+
+Each instance represents an individual data quality rule violation.
+
+#### ValidationResult
+
+A frozen dataclass containing:
+
+- record_id
+- source_file_hash
+- source_row_number
+- violations
+
+Identifiers and provenance fields accommodate missing values so that
+validation failures can still be represented when identifiers are absent.
+
+Violations are stored in an immutable tuple.
+
+The overall status is a computed property rather than an independently
+assigned attribute:
+
+- At least one ERROR results in INVALID.
+- At least one WARNING without an ERROR results in SUSPICIOUS.
+- No violations results in VALID.
+
+Classification is independent of the ordering of violations.
+
+#### Immutability and limitations
+
+Frozen dataclasses and immutable tuples protect completed validation
+results against accidental attribute reassignment and collection mutation
+when constructed with the intended field types.
+
+These mechanisms are not security guarantees and do not automatically
+enforce type annotations at runtime.
+
+The models represent validation outcomes but do not yet execute the
+data quality rules.
+
+#### Automated testing
+
+Seven unit tests verify:
+
+- Default empty violations and VALID classification.
+- WARNING-only classification.
+- ERROR-only classification.
+- Error precedence and ordering invariance.
+- Missing record identity and provenance preservation.
+- ValidationViolation immutability.
+- ValidationResult immutability.
+
+All 30 project tests passed following implementation, including the
+existing 23 transformation tests.
+
+
 ## 9. Testing Strategy
 
 FleetStream uses pytest to verify individual functions and
@@ -566,6 +652,28 @@ executing the data transformation pipeline.
 | ED-016 | Evaluate all applicable validation rules | Support comprehensive quality diagnostics |
 | ED-017 | Return structured validation results | Enable traceability, monitoring, and analysis |
 | ED-018 | Preserve source values during validation | Prevent unauthorized or premature data modification |
+
+### ED-019 — Structured validation results
+
+Decision:
+Represent validation violations and record assessments using separate
+frozen Python dataclasses and severity/status enumerations.
+
+Rationale:
+This provides explicit structure, separates individual violations from
+record-level classification, and avoids unnecessary external dependencies.
+
+The overall status is derived from recorded violations to prevent
+inconsistent manually assigned classifications.
+
+Trade-offs:
+Dataclasses do not automatically enforce runtime types or provide
+serialization and schema validation capabilities comparable to dedicated
+validation frameworks.
+
+Runtime input validation and serialization will be handled explicitly
+when integrating the validation layer with downstream pipeline components.
+
 
 ## 12. Current Implementation Status
 
