@@ -540,6 +540,95 @@ Seven unit tests verify:
 All 30 project tests passed following implementation, including the
 existing 23 transformation tests.
 
+### 8.6 Record-Level Validation Engine
+
+The validation module provides a record-level validation function:
+
+validate_record(record: dict[str, object]) -> ValidationResult
+
+The function accepts an individual normalized trip record and
+returns a structured validation assessment.
+
+The validation engine is independent of Kafka, PostgreSQL,
+and cloud infrastructure, allowing its reuse in batch and
+streaming pipelines and enabling isolated unit testing.
+
+#### Validation execution
+
+The validation function:
+
+1. Extracts identifiers and source provenance.
+2. Evaluates applicable data quality rules independently.
+3. Accumulates detected violations in a mutable list.
+4. Converts the completed violations collection into a tuple.
+5. Constructs and returns a ValidationResult.
+
+The overall validation status is derived automatically from
+the collected violations.
+
+The original source record is not modified during validation.
+
+#### Missing-value detection
+
+The internal _is_missing_identifier() helper provides
+consistent detection of missing identifiers, including:
+
+- None
+- NaN
+- pandas.NA
+- Empty strings
+- Whitespace-only strings
+- Absent dictionary keys, retrieved as None
+
+String values are evaluated after stripping whitespace.
+
+Non-string scalar values are evaluated using pandas missing-value
+detection. Scalar checks prevent ambiguous Boolean evaluations
+when non-scalar values are encountered.
+
+Missingness detection is separate from type and format validation.
+
+#### Implemented rules
+
+| Rule ID | Condition | Severity |
+|---------|-----------|----------|
+| DQ-001 | Missing trip identifier | ERROR |
+| DQ-002 | Missing source record identifier | ERROR |
+
+Both rules are evaluated independently so that simultaneous
+violations are preserved.
+
+#### Known limitations
+
+- Only DQ-001 and DQ-002 are currently implemented.
+- Non-missing malformed identifiers are not yet rejected.
+- Identifier format validation is not yet implemented.
+- Runtime schema enforcement remains pending.
+- Blank string record identifiers are not consistently
+  normalized to None in validation results.
+- Source row number type handling requires refinement,
+  including explicit treatment of Boolean values.
+- Pre-transformation validation remains pending.
+- Validation results currently reflect only implemented rules.
+- Downstream routing and quarantine are not yet implemented.
+
+#### Automated testing
+
+Parameterized tests verify multiple representations of missing
+identifiers using the same validation assertions.
+
+Additional tests verify:
+
+- Simultaneous missing identifier violations.
+- Classification when both identifiers are present.
+- Handling absent dictionary keys without raising KeyError.
+- Source provenance preservation.
+- Rule detection independent of violation ordering.
+
+Thirteen additional test cases were introduced.
+
+All 43 project test cases passed following implementation.
+
 
 ## 9. Testing Strategy
 
@@ -674,6 +763,36 @@ validation frameworks.
 Runtime input validation and serialization will be handled explicitly
 when integrating the validation layer with downstream pipeline components.
 
+### ED-020 — Infrastructure-independent record validation
+
+Decision:
+Implement record-level validation as a standalone function
+that accepts a normalized dictionary and returns a structured
+ValidationResult.
+
+Rationale:
+A dictionary-based input contract allows straightforward
+integration with both batch records and deserialized streaming
+events.
+
+Separating validation from infrastructure enables isolated
+testing and avoids coupling business rules to Kafka,
+PostgreSQL, or cloud services.
+
+Violations are accumulated in a mutable list during execution
+and converted into an immutable tuple when constructing the
+completed validation result.
+
+Trade-offs:
+Dictionaries do not automatically enforce runtime field types
+or schema requirements.
+
+Explicit missing-value, type, format, and business-rule checks
+are therefore required.
+
+Record-by-record validation is appropriate for FleetStream's
+initial learning scope. Larger batch workloads may benefit
+from vectorized or distributed validation approaches.
 
 ## 12. Current Implementation Status
 
